@@ -9,6 +9,18 @@ const BUILD_TOOLS_VERSION = '37.0.0';
 const CMDLINE_TOOLS_URL_MAC = 'https://dl.google.com/android/repository/commandlinetools-mac-14742923_latest.zip';
 const CMDLINE_TOOLS_URL_LINUX = 'https://dl.google.com/android/repository/commandlinetools-linux-14742923_latest.zip';
 
+async function installSdkPackage(packageName: string, channelId: number): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    const { exitCode, stderr } = await exec.getExecOutput('sdkmanager', ['--install', packageName, `--channel=${channelId}`], { silent: true, ignoreReturnCode: true });
+    if (exitCode === 0) return;
+    if (stderr) console.error(stderr.trimEnd());
+    if (attempt === 3 || !/Error on ZipFile unknown archive|Archive is not a ZIP archive/i.test(stderr)) {
+      throw new Error(`SDK package ${packageName} install failed with exit code ${exitCode}`);
+    }
+    core.warning(`Retrying SDK package ${packageName} after archive failure (attempt ${attempt + 1} of 3).`);
+  }
+}
+
 /**
  * Installs & updates the Android SDK for the macOS platform, including SDK platform for the chosen API level, latest build tools, platform tools, Android Emulator,
  * and the system image for the chosen API level, CPU arch, and target.
@@ -52,7 +64,7 @@ export async function installAndroidSdk(
     await exec.exec(`sh -c \\"sdkmanager --install 'build-tools;${BUILD_TOOLS_VERSION}' platform-tools 'platforms;android-${apiLevel}'> /dev/null"`);
 
     console.log('Installing latest emulator.');
-    await exec.exec(`sh -c \\"sdkmanager --install emulator --channel=${channelId} > /dev/null"`);
+    await installSdkPackage('emulator', channelId);
 
     if (emulatorBuild) {
       console.log(`Installing emulator build ${emulatorBuild}.`);
@@ -75,7 +87,7 @@ export async function installAndroidSdk(
       await io.rmRF('emulator.zip');
     }
     console.log('Installing system images.');
-    await exec.exec(`sh -c \\"sdkmanager --install 'system-images;android-${systemImageApiLevel};${target};${arch}' --channel=${channelId} > /dev/null"`);
+    await installSdkPackage(`system-images;android-${systemImageApiLevel};${target};${arch}`, channelId);
 
     if (ndkVersion) {
       console.log(`Installing NDK ${ndkVersion}.`);
